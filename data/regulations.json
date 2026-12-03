@@ -2,6 +2,12 @@
   "_note": "Written by scripts/build-data.mjs. ref = the Showdown commit each regulation is built from: the latest one for the current regulation, the last one where it was current for retired ones.",
   "regulations": [
     {
+      "id": "regmd",
+      "label": "M-D",
+      "mod": "champions",
+      "ref": "dd7a835cdc34cc02cbbfbc5c2e5dd6e21179ed24"
+    },
+    {
       "id": "regmc",
       "label": "M-C",
       "mod": "champions",
