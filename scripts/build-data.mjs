@@ -35,8 +35,36 @@ const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outPath = join(projectRoot, "data", "pokemon.json");
 const manifestPath = join(projectRoot, "data", "regulations.json");
 
+// Showdown's servers (and Cloudflare in front of them) sometimes have short
+// outages: a 5xx such as 521, a 429, or a dropped connection. Retry those a few
+// times, waiting longer each time (about 6½ minutes in all), before giving up.
+// Any other answer, like a 404, is returned straight away.
+const RETRY_DELAYS_MS = [10_000, 30_000, 90_000, 270_000];
+const isRetryable = (status) => status === 429 || status >= 500;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchWithRetry(url, options) {
+  for (let attempt = 0; ; attempt++) {
+    let res, error;
+    try {
+      res = await fetch(url, options);
+    } catch (err) {
+      error = err;
+    }
+    if (res && !isRetryable(res.status)) return res;
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      if (res) return res;            // out of retries: let the caller report the status
+      throw error;
+    }
+    const why = res ? `HTTP ${res.status}` : `${error.cause?.code ?? error.message}`;
+    console.warn(`  ${why} fetching ${url} — retrying in ${delay / 1000}s (attempt ${attempt + 2} of ${RETRY_DELAYS_MS.length + 1})`);
+    await sleep(delay);
+  }
+}
+
 async function fetchText(url, { optional = false } = {}) {
-  const res = await fetch(url);
+  const res = await fetchWithRetry(url);
   if (optional && res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
   return res.text();
@@ -49,7 +77,7 @@ const raw = (ref, path, opts) =>
 async function latestCommit() {
   const headers = { Accept: "application/vnd.github.sha" };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/commits/master`, { headers });
+  const res = await fetchWithRetry(`https://api.github.com/repos/${REPO}/commits/master`, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status} resolving Showdown's latest commit`);
   return (await res.text()).trim();
 }
